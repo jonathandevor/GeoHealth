@@ -1,0 +1,8 @@
+{
+  "name": "GeoHealthScore",
+  "description": "Geocache health score analyzer that scrapes geocaching.com logs and computes modular statistics including DNF streaks and find-interval standard deviation anomalies.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

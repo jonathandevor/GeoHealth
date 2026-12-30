@@ -1,11 +1,136 @@
-<div align="center">
+# GeoHealthScore
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+**GeoHealthScore** is a geocache health score analyzer that scrapes logs anonymously from `geocaching.com/geocache/<GC_CODE>`, displays the logbook with log-type icons, finder usernames, and finder find counts in a scrollable right-hand panel, and computes an extensible composite health score (`%`) from compartmentalized diagnostic tests.
 
-  <h1>Built with AI Studio</h2>
+## Features
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **Geocaching.com Lookup (Anonymous or Authenticated)**: Enter any valid GC code (for example `GC932C9`) to fetch cache metadata and logs. When a valid `GEOCACHING_COOKIE` secret (`gspkauth=...` or raw value) is configured on the server, the app verifies the session on load, displays **Status: Logged in** in green, and downloads all logbook pages; without a cookie (or if the cookie is invalid/expired), it falls back to anonymous access (5 most recent logs) and reports any cookie error.
+- **GPX Import for Full History**: Because Geocaching.com limits anonymous (cookie-free) logbook requests to the 5 most recent logs, you can upload a Geocaching GPX export via **Import GPX** to analyze a cache's complete historical logbook locally.
+- **Recently Checked History**: Remembers the past `N` checked GC codes locally for one-click re-analysis.
+- **Scrollable Logbook**: Displays every log with its icon (Found, DNF, Maintenance, Attention, Note, Publish, Disabled), log type, date, username, finder find count, live filters, and expandable log text.
+- **Modular Health Tests** (`src/stats/`):
+  - **Test 1 — DNFs Since Last Find** (`src/stats/stat1DnfsSinceLastFind.ts`): Counts consecutive DNFs since the most recent find and weighs experienced-finder DNFs and post-DNF owner maintenance.
+  - **Test 2 — DNFs Since Last Maintenance** (`src/stats/stat2DnfsSinceMaintenance.ts`): Counts DNFs and DNF rate since the last Owner Maintenance log (or Publication).
+  - **Test 3 — Probability of Time Since Last Find** (`src/stats/stat3FindIntervalAnomaly.ts`): Fits a homogeneous Poisson waiting-time distribution ($f(t) = \lambda e^{-\lambda t}$) to DNF-free consecutive find intervals, plots the interval histogram overlaid with the fitted curve and an arrow at the time since last find, and scores the cache from the survival probability $P(T \ge t) = e^{-\lambda t}$.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+### Adding a New Health Test
 
-</div>
+1. Create a new calculator function in `src/stats/` implementing `HealthStatCalculator` (from `src/stats/types.ts`).
+2. Add its tunable constants to `src/envSettings.ts`.
+3. Append the calculator to `HEALTH_STAT_CALCULATORS` in `src/stats/healthEngine.ts`.
+
+---
+
+## Configuration Reference (`src/envSettings.ts`)
+
+All tunable limits, thresholds, weights, and UI constants are centralized in `src/envSettings.ts`.
+
+### `lookup`
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `lookup.defaultGcCode` | `'GC932C9'` | Initial GC code loaded automatically on startup and shown in placeholder hints. |
+| `lookup.gcCodePattern` | `/^GC[A-Z0-9]{1,7}$/` | Regular expression used to validate official GC codes on both client and server. |
+
+### `history`
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `history.maxRecentGcCodes` | `6` | Maximum number (`N`) of previously checked GC codes saved and displayed in the **Recently checked** bar. |
+| `history.storageKey` | `'geohealthscore_recent_gc_codes'` | Browser `localStorage` key used to persist recently checked GC codes. |
+
+### `scraper`
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `scraper.defaultPort` | `3000` | Fallback HTTP port used by Express when `process.env.PORT` is not set. |
+| `scraper.baseUrl` | `'https://www.geocaching.com'` | Base Geocaching.com origin used to construct canonical listing and logbook URLs. |
+| `scraper.maxLogbookPages` | `50` | Maximum number of logbook pages requested during a single lookup. |
+| `scraper.logsPerPage` | `100` | Number of logs requested per logbook page. |
+| `scraper.publicLogLimit` | `5` | Number of most recent logs Geocaching.com exposes to anonymous (cookie-free) requests. |
+| `scraper.logbookBatchSize` | `4` | Number of logbook pages fetched in parallel per batch when multiple pages exist. |
+| `scraper.requestTimeoutMs` | `12000` | Timeout in milliseconds for each upstream fetch to Geocaching.com. |
+| `scraper.jsonBodyLimit` | `'1mb'` | Maximum JSON body size accepted by the Express server. |
+| `scraper.browserUserAgent` | Chrome desktop UA | HTTP `User-Agent` header sent on anonymous requests to Geocaching.com. |
+
+### `healthScore`
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `healthScore.archivedScoreCap` | `15` | Maximum composite health score (`%`) when a cache listing is archived. |
+| `healthScore.disabledScoreCap` | `45` | Maximum composite health score (`%`) when a cache listing is temporarily disabled. |
+| `healthScore.healthyThreshold` | `80` | Minimum composite score (`%`) required for a **Healthy** status. |
+| `healthScore.watchThreshold` | `60` | Minimum composite score (`%`) required for a **Watch** status. |
+| `healthScore.atRiskThreshold` | `35` | Minimum composite score (`%`) required for an **At Risk** status (below this is **Critical**). |
+
+### `stats.dnfsSinceLastFind` (Test 1)
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `weight` | `0.4` | Relative weight of Test 1 in the composite Health Score. |
+| `baseScoresByDnfCount` | `[100, 76, 48, 25, 10, 0]` | Base score (`%`) indexed by consecutive DNF count (`0` through `5+`). |
+| `experiencedFinderMinFinds` | `1000` | Minimum finder find count required to count as an experienced finder. |
+| `experiencedDnfPenaltyPerLog` | `4` | Extra penalty (`%`) deducted per DNF logged by an experienced finder. |
+| `experiencedDnfMaxPenalty` | `10` | Maximum cumulative extra penalty (`%`) from experienced-finder DNFs. |
+| `postDnfMaintenanceBonus` | `25` | Score bonus (`%`) added when an Owner Maintenance log follows recent DNFs. |
+| `postDnfMaintenanceCap` | `92` | Maximum score (`%`) allowed after applying the post-DNF maintenance bonus. |
+| `cautionScoreThreshold` | `80` | Score (`%`) below which Test 1 severity transitions from **Nominal** to **Watch**. |
+| `riskScoreThreshold` | `45` | Score (`%`) below which Test 1 severity transitions from **Watch** to **Elevated Risk**. |
+
+### `stats.dnfsSinceMaintenance` (Test 2)
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `weight` | `0.25` | Relative weight of Test 2 in the composite Health Score. |
+| `singleDnfLowRateThreshold` | `0.15` | DNF ratio threshold below which 1 DNF is treated as low-rate. |
+| `singleDnfLowRateScore` | `88` | Score (`%`) for 1 DNF when DNF ratio is below `singleDnfLowRateThreshold`. |
+| `singleDnfHighRateScore` | `76` | Score (`%`) for 1 DNF when DNF ratio is at or above `singleDnfLowRateThreshold`. |
+| `doubleDnfLowRateThreshold` | `0.12` | DNF ratio threshold below which 2 DNFs are treated as low-rate. |
+| `doubleDnfLowRateScore` | `74` | Score (`%`) for 2 DNFs when DNF ratio is below `doubleDnfLowRateThreshold`. |
+| `doubleDnfHighRateScore` | `56` | Score (`%`) for 2 DNFs when DNF ratio is at or above `doubleDnfLowRateThreshold`. |
+| `moderateDnfMaxCount` | `4` | Maximum DNF count for the moderate tier (`3` through `moderateDnfMaxCount`). |
+| `moderateDnfLowRateThreshold` | `0.1` | DNF ratio threshold below which moderate-tier DNFs receive `moderateDnfLowRateScore`. |
+| `moderateDnfLowRateScore` | `62` | Score (`%`) in the moderate tier when DNF ratio is low. |
+| `moderateDnfBaseScore` | `64` | Starting score (`%`) in the moderate tier before count and rate penalties. |
+| `moderateDnfCountPenalty` | `9` | Penalty (`%`) subtracted per DNF in the moderate tier. |
+| `moderateDnfRatePenalty` | `35` | Multiplier applied to DNF ratio (`0..1`) in the moderate tier. |
+| `moderateDnfFloorScore` | `25` | Minimum score (`%`) floor in the moderate tier. |
+| `highDnfBaseScore` | `58` | Starting score (`%`) when DNF count exceeds `moderateDnfMaxCount`. |
+| `highDnfCountPenalty` | `6` | Penalty (`%`) subtracted per DNF in the high DNF tier. |
+| `highDnfRatePenalty` | `60` | Multiplier applied to DNF ratio (`0..1`) in the high DNF tier. |
+| `cautionScoreThreshold` | `80` | Score (`%`) below which Test 2 severity transitions from **Nominal** to **Watch**. |
+| `riskScoreThreshold` | `45` | Score (`%`) below which Test 2 severity transitions from **Watch** to **Elevated Risk**. |
+
+### `stats.findIntervalAnomaly` (Test 3)
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `weight` | `0.35` | Relative weight of Test 3 in the composite Health Score. |
+| `msPerDay` | `86_400_000` | Milliseconds per calendar day used for interval day calculations. |
+| `minIntervalsForFit` | `2` | Minimum clean (DNF-free) find-to-find intervals required to fit the Poisson rate ($\lambda$). |
+| `minIntervalsForHighConfidence` | `5` | Minimum clean intervals required before hiding the small-sample advisory message. |
+| `minMeanDaysFloor` | `0.05` | Lower bound (days) on mean interval to prevent division by zero when finds occur on the same day. |
+| `scoreExponent` | `0.5` | Calibration exponent $\alpha$ in $\text{score} = 100 \cdot P(T \ge t)^{\alpha}$ (`1.0` for linear, `0.5` for square-root calibration). |
+| `healthyScoreThreshold` | `70` | Score (`%`) at or above which Test 3 severity is **Nominal**. |
+| `cautionScoreThreshold` | `40` | Score (`%`) at or above which Test 3 severity is **Watch** (below is **Elevated Risk**). |
+
+### `ui` & `ui.chart`
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `ui.logPreviewCharLimit` | `140` | Maximum characters shown in a logbook entry before collapsing behind **Read full log**. |
+| `ui.loadingSkeletonRows` | `6` | Number of placeholder skeleton rows shown in the Logbook while loading. |
+| `ui.chart.svgWidth` | `760` | Internal SVG `viewBox` width for the Test 3 interval histogram chart. |
+| `ui.chart.svgHeight` | `300` | Internal SVG `viewBox` height for the Test 3 interval histogram chart. |
+| `ui.chart.padLeft` | `52` | Left margin inside the SVG plot (space for Y-axis interval count labels). |
+| `ui.chart.padRight` | `28` | Right margin inside the SVG plot. |
+| `ui.chart.padTop` | `38` | Top margin inside the SVG plot (space for the time-since-last-find arrow and label). |
+| `ui.chart.padBottom` | `46` | Bottom margin inside the SVG plot (space for X-axis day ticks and caption). |
+| `ui.chart.yHeadroomMultiplier` | `1.18` | Multiplier applied to the tallest bar or fitted curve peak for top Y-axis headroom. |
+| `ui.chart.defaultEmptyYMax` | `10` | Fallback Y-axis max when no intervals exist. |
+| `ui.chart.HISTOGRAM_BINS_FACTOR` | `2.0` | Floating-point multiplicative factor applied to the square-root rule ($\lceil \text{factor} \cdot \sqrt{n} \rceil$) to increase histogram bin granularity. |
+| `ui.chart.minHistogramBins` | `6` | Minimum number of histogram bins generated across the observed interval range. |
+| `ui.chart.maxHistogramBins` | `20` | Base maximum number of histogram bins before scaling by `HISTOGRAM_BINS_FACTOR`. |
+| `ui.chart.curveSamplePoints` | `120` | Number of evaluation points used to draw the smooth fitted exponential density curve. |
+| `ui.chart.maxNowAxisMultiplier` | `1.35` | Maximum ratio of time-since-last-find to max observed interval before clamping the arrow to the right edge. |
+| `ui.chart.maxXAxisLabels` | `7` | Maximum number of day tick labels printed along the X-axis. |

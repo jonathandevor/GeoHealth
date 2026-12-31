@@ -29,7 +29,8 @@ All tunable limits, thresholds, weights, and UI constants are centralized in `sr
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `lookup.defaultGcCode` | `'GC932C9'` | Initial GC code loaded automatically on startup and shown in placeholder hints. |
+| `lookup.defaultGcCode` | `''` | Optional GC code loaded automatically on startup (left blank `''` by default). |
+| `lookup.exampleGcCode` | `'GC12345'` | Example GC code shown in placeholder hints and validation error messages. |
 | `lookup.gcCodePattern` | `/^GC[A-Z0-9]{1,7}$/` | Regular expression used to validate official GC codes on both client and server. |
 
 ### `history`

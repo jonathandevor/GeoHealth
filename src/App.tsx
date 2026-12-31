@@ -59,14 +59,14 @@ export default function App() {
 
       if (!normalized) {
         setErrorMessage(
-          `Please enter a GC code (for example, ${envSettings.lookup.defaultGcCode}) and try again.`,
+          `Please enter a GC code (for example, ${envSettings.lookup.exampleGcCode}) and try again.`,
         );
         return;
       }
 
       if (!envSettings.lookup.gcCodePattern.test(normalized)) {
         setErrorMessage(
-          `"${normalized}" is not a valid GC code. GC codes start with "GC" followed by 1 to 7 letters or digits (for example, ${envSettings.lookup.defaultGcCode}). Please try again.`,
+          `"${normalized}" is not a valid GC code. GC codes start with "GC" followed by 1 to 7 letters or digits (for example, ${envSettings.lookup.exampleGcCode}). Please try again.`,
         );
         return;
       }
@@ -127,7 +127,9 @@ export default function App() {
         }
       });
 
-    void lookupGeocache(envSettings.lookup.defaultGcCode);
+    if (envSettings.lookup.defaultGcCode) {
+      void lookupGeocache(envSettings.lookup.defaultGcCode);
+    }
     return () => {
       cancelled = true;
     };
@@ -219,7 +221,7 @@ export default function App() {
                     type="text"
                     value={gcInput}
                     onChange={(e) => setGcInput(e.target.value.toUpperCase())}
-                    placeholder={`e.g. ${envSettings.lookup.defaultGcCode}`}
+                    placeholder={`e.g. ${envSettings.lookup.exampleGcCode}`}
                     spellCheck={false}
                     autoCapitalize="characters"
                     className="w-full h-14 pl-12 pr-4 font-mono text-xl font-bold tracking-wider bg-white border-2 border-[#166534]/55 rounded-lg text-[#141A17] shadow-xs placeholder:text-[#86918B] placeholder:font-sans placeholder:text-base placeholder:font-normal placeholder:tracking-normal focus:outline-none focus:border-[#166534] focus:ring-4 focus:ring-[#166534]/15 transition-all"
@@ -277,7 +279,9 @@ export default function App() {
               )}
             </div>
             <span className="font-mono text-[11px] text-[#76827B]">
-              Source: geocaching.com/geocache/{gcInput.trim() || envSettings.lookup.defaultGcCode}
+              {gcInput.trim() || activeCode
+                ? `Source: geocaching.com/geocache/${gcInput.trim() || activeCode}`
+                : 'Source: geocaching.com'}
             </span>
           </div>
 

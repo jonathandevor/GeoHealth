@@ -32,7 +32,7 @@ interface LogbookPanelProps {
   onTriggerGpxUpload: () => void;
 }
 
-type LogFilter = 'all' | 'found' | 'dnf' | 'maintenance' | 'attention';
+type LogFilter = 'all' | 'found' | 'dnf' | 'maintenance';
 
 function getCategoryAccent(category: LogCategory): {
   labelColor: string;
@@ -97,7 +97,7 @@ export function LogbookPanel({
   const counts = useMemo(() => {
     let found = 0;
     let dnf = 0;
-    let maintenance = 0;
+    let maintenanceOnly = 0;
     let attention = 0;
     for (const log of logs) {
       if (log.category === 'found') found += 1;
@@ -108,10 +108,17 @@ export function LogbookPanel({
         log.category === 'published' ||
         log.category === 'disabled'
       ) {
-        maintenance += 1;
+        maintenanceOnly += 1;
       }
     }
-    return { all: logs.length, found, dnf, maintenance, attention };
+    return {
+      all: logs.length,
+      found,
+      dnf,
+      maintenanceOnly,
+      attention,
+      maintenanceTotal: maintenanceOnly + attention,
+    };
   }, [logs]);
 
   const filteredLogs = useMemo(() => {
@@ -119,11 +126,11 @@ export function LogbookPanel({
     return logs.filter((log) => {
       if (filter === 'found' && log.category !== 'found') return false;
       if (filter === 'dnf' && log.category !== 'dnf') return false;
-      if (filter === 'attention' && log.category !== 'attention') return false;
       if (
         filter === 'maintenance' &&
         log.category !== 'maintenance' &&
         log.category !== 'published' &&
+        log.category !== 'attention' &&
         log.category !== 'disabled'
       ) {
         return false;
@@ -260,13 +267,13 @@ export function LogbookPanel({
         )}
 
         {/* Interactive segmented filter buttons with stacked counts */}
-        <div className="mt-3 flex items-stretch gap-1 p-1 bg-[#F2F3F0] rounded-md">
+        <div className="mt-3 grid grid-cols-4 gap-1 p-1 bg-[#F2F3F0] rounded-md">
           <button
             type="button"
             onClick={() => setFilter('all')}
             aria-label={`Show all logs (${counts.all})`}
             title={`All logs (${counts.all})`}
-            className={`flex-auto px-1.5 py-1.5 rounded transition-colors flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer ${
+            className={`px-1.5 py-1.5 rounded transition-colors flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer ${
               filter === 'all'
                 ? 'bg-white text-[#141A17] shadow-xs'
                 : 'text-[#5C6962] hover:text-[#141A17]'
@@ -283,7 +290,7 @@ export function LogbookPanel({
             onClick={() => setFilter('found')}
             aria-label={`Filter Found logs (${counts.found})`}
             title={`Found it (${counts.found})`}
-            className={`flex-auto px-1.5 py-1.5 rounded transition-colors flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer ${
+            className={`px-1.5 py-1.5 rounded transition-colors flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer ${
               filter === 'found'
                 ? 'bg-white text-[#141A17] shadow-xs'
                 : 'text-[#5C6962] hover:text-[#141A17]'
@@ -300,7 +307,7 @@ export function LogbookPanel({
             onClick={() => setFilter('dnf')}
             aria-label={`Filter DNF logs (${counts.dnf})`}
             title={`Didn't find it (${counts.dnf})`}
-            className={`flex-auto px-1.5 py-1.5 rounded transition-colors flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer ${
+            className={`px-1.5 py-1.5 rounded transition-colors flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer ${
               filter === 'dnf'
                 ? 'bg-white text-[#141A17] shadow-xs'
                 : 'text-[#5C6962] hover:text-[#141A17]'
@@ -315,35 +322,24 @@ export function LogbookPanel({
           <button
             type="button"
             onClick={() => setFilter('maintenance')}
-            aria-label={`Filter Maintenance logs (${counts.maintenance})`}
-            title={`Maintenance & status logs (${counts.maintenance})`}
-            className={`flex-auto px-1.5 py-1.5 rounded transition-colors flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer ${
+            aria-label={`Filter Maintenance (${counts.maintenanceOnly}) and Attention (${counts.attention}) logs`}
+            title={`Maintenance (${counts.maintenanceOnly}) & Attention (${counts.attention})`}
+            className={`px-1.5 py-1.5 rounded transition-colors flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer ${
               filter === 'maintenance'
                 ? 'bg-white text-[#141A17] shadow-xs'
                 : 'text-[#5C6962] hover:text-[#141A17]'
             }`}
           >
             <span className="text-[11px] font-medium leading-tight">Maintenance</span>
-            <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold tabular-nums leading-tight">
-              <Wrench className="w-3 h-3 shrink-0 text-[#1D4ED8]" aria-hidden="true" />
-              {counts.maintenance}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilter('attention')}
-            aria-label={`Filter Attention logs (${counts.attention})`}
-            title={`Owner attention & needs maintenance (${counts.attention})`}
-            className={`flex-auto px-1.5 py-1.5 rounded transition-colors flex flex-col items-center justify-center gap-0.5 whitespace-nowrap cursor-pointer ${
-              filter === 'attention'
-                ? 'bg-white text-[#141A17] shadow-xs'
-                : 'text-[#5C6962] hover:text-[#141A17]'
-            }`}
-          >
-            <span className="text-[11px] font-medium leading-tight">Attention</span>
-            <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold tabular-nums leading-tight">
-              <AlertTriangle className="w-3 h-3 shrink-0 text-[#B45309]" aria-hidden="true" />
-              {counts.attention}
+            <span className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold tabular-nums leading-tight">
+              <span className="inline-flex items-center gap-0.5">
+                <Wrench className="w-3 h-3 shrink-0 text-[#1D4ED8]" aria-hidden="true" />
+                {counts.maintenanceOnly}
+              </span>
+              <span className="inline-flex items-center gap-0.5">
+                <AlertTriangle className="w-3 h-3 shrink-0 text-[#B45309]" aria-hidden="true" />
+                {counts.attention}
+              </span>
             </span>
           </button>
         </div>

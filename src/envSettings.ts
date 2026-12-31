@@ -6,9 +6,11 @@
 export const envSettings = {
   /** Geocache lookup defaults and input validation rules. */
   lookup: {
-    // Initial GC code automatically loaded when the app first opens and used as placeholder text.
-    defaultGcCode: 'GC932C9',
-    // Regular expression used to validate official Geocaching.com GC codes (e.g. GC932C9).
+    // Optional default GC code loaded automatically on startup (leave empty '' to start with a blank input).
+    defaultGcCode: '',
+    // Example GC code displayed in placeholder hints and validation error messages.
+    exampleGcCode: 'GC12345',
+    // Regular expression used to validate official Geocaching.com GC codes.
     gcCodePattern: /^GC[A-Z0-9]{1,7}$/,
   },
 

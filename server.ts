@@ -625,8 +625,7 @@ async function createServer() {
 
     if (!GC_CODE_REGEX.test(normalizedCode)) {
       res.status(400).json({
-        error:
-          'Invalid GC code format. GC codes start with "GC" followed by 1 to 7 letters or numbers (for example, GC932C9). Please check the code and try again.',
+        error: `Invalid GC code format. GC codes start with "GC" followed by 1 to 7 letters or numbers (for example, ${envSettings.lookup.exampleGcCode}). Please check the code and try again.`,
         code: 'INVALID_GC_FORMAT',
       });
       return;

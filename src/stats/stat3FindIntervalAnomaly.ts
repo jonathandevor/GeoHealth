@@ -160,8 +160,8 @@ export function calculateFindIntervalAnomaly(
   if (!lastFind) {
     return {
       id: 'find-interval-zscore',
-      order: 3,
-      name: 'Probability of Time Since Last Find',
+      order: 4,
+      name: 'Probability of Duration Since Last Find',
       shortLabel: 'Poisson Survival',
       primaryValue: 'N/A',
       primaryUnit: '',
@@ -202,8 +202,8 @@ export function calculateFindIntervalAnomaly(
   if (cleanIntervals.length < cfg.minIntervalsForFit) {
     return {
       id: 'find-interval-zscore',
-      order: 3,
-      name: 'Probability of Time Since Last Find',
+      order: 4,
+      name: 'Probability of Duration Since Last Find',
       shortLabel: 'Poisson Survival',
       primaryValue: 'N/A',
       primaryUnit: '',
@@ -288,8 +288,8 @@ export function calculateFindIntervalAnomaly(
 
   return {
     id: 'find-interval-zscore',
-    order: 3,
-    name: 'Probability of Time Since Last Find',
+    order: 4,
+    name: 'Probability of Duration Since Last Find',
     shortLabel: 'Poisson Survival',
     primaryValue,
     primaryUnit,

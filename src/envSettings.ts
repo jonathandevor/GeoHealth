@@ -36,6 +36,10 @@ export const envSettings = {
     publicLogLimit: 5,
     // Number of logbook pages fetched in parallel per batch when multiple pages are returned.
     logbookBatchSize: 4,
+    // Number of owner hides requested per page from Geocaching.com search v2 API for Test 4.
+    ownerHidesPerPage: 500,
+    // Maximum number of search pages fetched when scanning an owner's other hides for Test 4.
+    maxOwnerHidePages: 4,
     // Maximum time in milliseconds to wait for each upstream request to Geocaching.com.
     requestTimeoutMs: 12000,
     // Maximum allowed JSON request payload size for the Express server.
@@ -47,10 +51,10 @@ export const envSettings = {
 
   /** Composite Health Score status thresholds and listing-state caps. */
   healthScore: {
-    // Maximum possible composite health score (%) if the cache listing is archived.
-    archivedScoreCap: 15,
-    // Maximum possible composite health score (%) if the cache listing is temporarily disabled.
-    disabledScoreCap: 45,
+    // Composite health score (%) override when the cache listing is archived (drops score to 0%).
+    archivedScoreCap: 0,
+    // Composite health score (%) override when the cache listing is temporarily disabled (drops score to 0%).
+    disabledScoreCap: 0,
     // Minimum composite score (%) required for a "Healthy" status.
     healthyThreshold: 80,
     // Minimum composite score (%) required for a "Watch" status (below healthyThreshold).
@@ -61,10 +65,20 @@ export const envSettings = {
 
   /** Per-test scoring weights, curves, and thresholds. */
   stats: {
+    /** Test 0: Prerequisite gate checking whether the cache listing is currently archived or disabled. */
+    listingStatus: {
+      // Weight in the weighted average (0 because Test 0 acts as a pass/fail gate that drops the composite score to 0% if failed).
+      weight: 0,
+      // Test 0 score (%) when the geocache listing is active.
+      activeScore: 100,
+      // Test 0 score (%) when the geocache listing is archived or temporarily disabled.
+      inactiveScore: 0,
+    },
+
     /** Test 1: DNFs logged since the most recent Find log. */
     dnfsSinceLastFind: {
       // Relative weight of Test 1 in the composite Health Score (0.0 to 1.0).
-      weight: 0.4,
+      weight: 0.3,
       // Lookup table mapping consecutive DNF count (index 0, 1, 2, 3, 4, 5+) to base test score (%).
       baseScoresByDnfCount: [100, 76, 48, 25, 10, 0] as readonly number[],
       // Minimum lifetime find count for a cacher to be counted as an "experienced finder".
@@ -86,7 +100,7 @@ export const envSettings = {
     /** Test 2: DNFs logged since the last Owner Maintenance log (or Publication). */
     dnfsSinceMaintenance: {
       // Relative weight of Test 2 in the composite Health Score (0.0 to 1.0).
-      weight: 0.25,
+      weight: 0.2,
       // Maximum DNF ratio (dnfs / attempts) considered low when exactly 1 DNF has occurred.
       singleDnfLowRateThreshold: 0.15,
       // Score (%) awarded for 1 DNF when the DNF ratio is below singleDnfLowRateThreshold.
@@ -125,10 +139,24 @@ export const envSettings = {
       riskScoreThreshold: 45,
     },
 
-    /** Test 3: Homogeneous Poisson process fit on DNF-free inter-find intervals. */
-    findIntervalAnomaly: {
+    /** Test 3: Cache Age measuring days elapsed since publication. */
+    cacheAge: {
       // Relative weight of Test 3 in the composite Health Score (0.0 to 1.0).
-      weight: 0.35,
+      weight: 0.1,
+      // Baseline score (%) floor for a newly published cache (0 days old) before saturating toward 100%.
+      baseScore: 50,
+      // Characteristic cache age in days (1 year) controlling how quickly the age score saturates toward 100%.
+      scaleDays: 365,
+      // Test 3 score (%) at or above which severity is "Nominal".
+      healthyScoreThreshold: 75,
+      // Test 3 score (%) at or above which severity is "Watch" (below this is "Elevated Risk").
+      cautionScoreThreshold: 55,
+    },
+
+    /** Test 4: Homogeneous Poisson process fit on DNF-free inter-find intervals. */
+    findIntervalAnomaly: {
+      // Relative weight of Test 4 in the composite Health Score (0.0 to 1.0).
+      weight: 0.25,
       // Number of milliseconds in one calendar day used to convert timestamps into day intervals.
       msPerDay: 86_400_000,
       // Minimum number of clean (DNF-free) find-to-find intervals required to fit the Poisson rate λ.
@@ -139,10 +167,34 @@ export const envSettings = {
       minMeanDaysFloor: 0.05,
       // Calibration exponent α in score = 100 * P(T >= t_now)^α (use 1.0 for direct 100 * P, or 0.5 for sqrt calibration).
       scoreExponent: 0.5,
-      // Test 3 score (%) at or above which severity is "Nominal".
+      // Test 4 score (%) at or above which severity is "Nominal".
       healthyScoreThreshold: 70,
-      // Test 3 score (%) at or above which severity is "Watch" (below this is "Elevated Risk").
+      // Test 4 score (%) at or above which severity is "Watch" (below this is "Elevated Risk").
       cautionScoreThreshold: 40,
+    },
+
+    /** Test 5: User hide history evaluating the owner's other hides and median longevity. */
+    userHideHistory: {
+      // Relative weight of Test 5 in the composite Health Score (0.0 to 1.0).
+      weight: 0.15,
+      // Score (%) assigned when the cache owner has zero other hides listed on Geocaching.com.
+      zeroOtherHidesScore: 45,
+      // Baseline score (%) floor for the hide-count sub-score before saturating toward 100%.
+      countBaseScore: 35,
+      // Characteristic number of other hides (scale constant) for the saturating hide-count sub-score.
+      countScaleHides: 10,
+      // Baseline score (%) floor for the median-longevity sub-score before saturating toward 100%.
+      longevityBaseScore: 30,
+      // Characteristic median longevity in days (~1.5 years) for the saturating longevity sub-score.
+      longevityScaleDays: 548,
+      // Relative weight of the hide-count sub-score inside Test 5 (countWeight + longevityWeight = 1.0).
+      countWeight: 0.45,
+      // Relative weight of the median-longevity sub-score inside Test 5 (countWeight + longevityWeight = 1.0).
+      longevityWeight: 0.55,
+      // Test 5 score (%) at or above which severity is "Nominal".
+      healthyScoreThreshold: 75,
+      // Test 5 score (%) at or above which severity is "Watch" (below this is "Elevated Risk").
+      cautionScoreThreshold: 50,
     },
   },
 

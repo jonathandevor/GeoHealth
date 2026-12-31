@@ -1,3 +1,4 @@
+import { ExternalLink } from 'lucide-react';
 import { FindIntervalChart } from './FindIntervalChart';
 import type {
   FindIntervalStatsDetails,
@@ -81,7 +82,7 @@ export function StatBreakdownGrid({ stats, intervalDetails }: StatBreakdownGridP
                     </span>
                     <div className="flex items-center gap-x-2 text-xs">
                       <span className="font-mono text-[#6B7770] tabular-nums">
-                        {weightPercent}% weight
+                        {weightPercent > 0 ? `${weightPercent}% weight` : 'Gate check'}
                       </span>
                       <span aria-hidden="true" className="text-[#C5CAC4]">·</span>
                       <span className={`font-medium ${meta.colorClass}`}>
@@ -110,6 +111,17 @@ export function StatBreakdownGrid({ stats, intervalDetails }: StatBreakdownGridP
                     <p className="mt-2 text-sm leading-relaxed text-[#46524C]">
                       {stat.summary}
                     </p>
+                  )}
+                  {stat.linkUrl && (
+                    <a
+                      href={stat.linkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-[#166534] hover:text-[#14532D] hover:underline"
+                    >
+                      {stat.linkLabel || 'View details'}
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
                   )}
                 </div>
 

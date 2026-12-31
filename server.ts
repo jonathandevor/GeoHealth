@@ -11,6 +11,8 @@ import type {
   GeocachePayload,
   LogCategory,
   LogTotalSummary,
+  OwnerHideHistory,
+  OwnerHideItem,
 } from './src/stats/types.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -21,6 +23,8 @@ const GC_CODE_REGEX = envSettings.lookup.gcCodePattern;
 const MAX_LOGBOOK_PAGES = envSettings.scraper.maxLogbookPages;
 const LOGS_PER_PAGE = envSettings.scraper.logsPerPage;
 const LOGBOOK_BATCH_SIZE = envSettings.scraper.logbookBatchSize;
+const OWNER_HIDES_PER_PAGE = envSettings.scraper.ownerHidesPerPage;
+const MAX_OWNER_HIDE_PAGES = envSettings.scraper.maxOwnerHidePages;
 const REQUEST_TIMEOUT_MS = envSettings.scraper.requestTimeoutMs;
 const GEOCACHING_BASE_URL = envSettings.scraper.baseUrl;
 const BROWSER_USER_AGENT = envSettings.scraper.browserUserAgent;
@@ -380,6 +384,85 @@ function mapCacheTypeId(id: number | null): string | null {
   }
 }
 
+function isAllowedGeocachingUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl, GEOCACHING_BASE_URL);
+    if (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'www.geocaching.com' || parsed.hostname === 'geocaching.com')
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function extractUsernameFromProfileHtml(profileHtml: string): string | null {
+  const candidates = [
+    profileHtml.match(/id="ctl00_ProfileHead_ProfileHeader_lblMemberName"[^>]*>([\s\S]*?)<\/span>/i),
+    profileHtml.match(/id="ctl00_ContentBody_ProfilePanel1_lblMemberName"[^>]*>([\s\S]*?)<\/span>/i),
+    profileHtml.match(/id="[^"]*lblMemberName"[^>]*>([\s\S]*?)<\/span>/i),
+    profileHtml.match(/<title>[\s\S]*?Profile\s+for\s+([^<|–-]+?)(?:\s*[-|–<]|$)/i),
+  ];
+
+  for (const match of candidates) {
+    if (match?.[1]) {
+      const cleaned = stripHtmlToPlainText(match[1]);
+      if (cleaned && cleaned.toLowerCase() !== 'unknown' && cleaned.toLowerCase() !== 'geocaching') {
+        return cleaned;
+      }
+    }
+  }
+
+  return null;
+}
+
+async function fetchOwnerUsernameFromProfile(
+  profileHref: string | null,
+  cookieHeader: string | null,
+  isAuthenticated: boolean,
+): Promise<string | null> {
+  if (!profileHref) return null;
+
+  const targetUrl = isAllowedGeocachingUrl(profileHref);
+  if (!targetUrl) return null;
+
+  const fetchProfile = async (useCookie: boolean): Promise<string | null> => {
+    const headers: Record<string, string> = {
+      'User-Agent': BROWSER_USER_AGENT,
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+    };
+    if (useCookie && cookieHeader && isAuthenticated) {
+      headers.Cookie = cookieHeader;
+    }
+
+    try {
+      const res = await fetch(targetUrl.toString(), {
+        headers,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (!res.ok) return null;
+      if (res.url && !isAllowedGeocachingUrl(res.url)) return null;
+
+      const profileHtml = await res.text();
+      return extractUsernameFromProfileHtml(profileHtml);
+    } catch {
+      return null;
+    }
+  };
+
+  if (cookieHeader && isAuthenticated) {
+    const authedUsername = await fetchProfile(true);
+    if (authedUsername) return authedUsername;
+  }
+
+  return fetchProfile(false);
+}
+
 async function fetchGeocacheData(gcCode: string): Promise<GeocachePayload> {
   const canonicalLookupUrl = `${GEOCACHING_BASE_URL}/geocache/${encodeURIComponent(gcCode)}`;
   const cookieHeader = getNormalizedCookieHeader();
@@ -437,7 +520,16 @@ async function fetchGeocacheData(gcCode: string): Promise<GeocachePayload> {
   const titleInfo = extractTitleDetails(rawTitle, gcCode);
 
   const cacheNameMatch = html.match(/id="ctl00_ContentBody_CacheName"[^>]*>([\s\S]*?)<\/span>/i);
-  const ownerMatch = html.match(/id="ctl00_ContentBody_mcd1"[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i);
+  const ownerAnchorMatch =
+    html.match(/id="ctl00_ContentBody_mcd1"[\s\S]*?<a\b([^>]*)>([\s\S]*?)<\/a>/i) ||
+    html.match(/A\s+cache\s+by[\s\S]{0,120}?<a\b([^>]*)>([\s\S]*?)<\/a>/i);
+  const ownerHrefMatch = ownerAnchorMatch?.[1]?.match(/\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+  const ownerProfileHref = ownerHrefMatch
+    ? decodeHtmlEntities((ownerHrefMatch[1] || ownerHrefMatch[2] || '').trim())
+    : null;
+  const placedByName = ownerAnchorMatch
+    ? stripHtmlToPlainText(ownerAnchorMatch[2])
+    : titleInfo.owner || 'Unknown';
   const hiddenRawMatch = html.match(/id="ctl00_ContentBody_mcd2"[^>]*>([\s\S]*?)<\/div>/i);
   const diffMatch = html.match(/id="ctl00_ContentBody_uxLegendScale"[\s\S]*?alt="([^"]+)"/i);
   const terrMatch = html.match(/id="ctl00_ContentBody_Localize12"[\s\S]*?alt="([^"]+)"/i);
@@ -447,7 +539,6 @@ async function fetchGeocacheData(gcCode: string): Promise<GeocachePayload> {
   const name = cacheNameMatch
     ? stripHtmlToPlainText(cacheNameMatch[1])
     : titleInfo.name || gcCode;
-  const owner = ownerMatch ? stripHtmlToPlainText(ownerMatch[1]) : titleInfo.owner || 'Unknown';
   const cacheTypeId = cacheTypeIdMatch ? Number(cacheTypeIdMatch[1]) : null;
   const cacheType = titleInfo.cacheType || mapCacheTypeId(cacheTypeId) || 'Geocache';
 
@@ -455,10 +546,14 @@ async function fetchGeocacheData(gcCode: string): Promise<GeocachePayload> {
   const hiddenDatePart = hiddenText.replace(/^Hidden\s*:\s*/i, '').trim();
   const parsedHidden = parseGeocachingDate(hiddenDatePart, accountDateFormat);
 
-  const isDisabled =
-    /This cache is temporarily unavailable/i.test(html) ||
-    /Temporarily Disabled/i.test(html);
-  const isArchived = /This cache has been archived/i.test(html);
+  const hasDisabledIcon = /cache-types\.svg#icon-[a-z0-9-]+-disabled/i.test(html);
+  const hasArchivedBanner =
+    /id="ctl00_ContentBody_archivedMessage"/i.test(html) ||
+    /This cache has been archived/i.test(html);
+  const hasLockedBanner = /id="ctl00_ContentBody_lockedMessage"/i.test(html);
+  const hasDisabledBanner =
+    /id="ctl00_ContentBody_disabledMessage"/i.test(html) ||
+    /This cache is temporarily unavailable/i.test(html);
 
   const logTotals = parseLogTotals(html);
   const totalFromSummary = logTotals.reduce((sum, item) => sum + item.count, 0);
@@ -466,6 +561,25 @@ async function fetchGeocacheData(gcCode: string): Promise<GeocachePayload> {
   // Extract userToken for logbook pagination
   const userTokenMatch = html.match(/userToken\s*=\s*['"]([^'"]+)['"]/);
   const userToken = userTokenMatch?.[1] || null;
+
+  // Resolve the CO's real Geocaching.com username from the "A cache by" profile link
+  // and kick off Test 5 owner hide-history scan in parallel with logbook pagination.
+  const ownerResolutionPromise = (async () => {
+    const profileUsername = await fetchOwnerUsernameFromProfile(
+      ownerProfileHref,
+      cookieHeader,
+      isAuthenticated,
+    );
+    const resolvedOwner = profileUsername || placedByName;
+    const ownerHideHistory = await fetchOwnerHideHistory(
+      resolvedOwner,
+      gcCode,
+      cookieHeader,
+      isAuthenticated,
+      accountDateFormat,
+    );
+    return { resolvedOwner, ownerHideHistory };
+  })();
 
   const rawLogs: RawLogbookEntry[] = [];
   let totalLogsOnSite = totalFromSummary;
@@ -527,6 +641,8 @@ async function fetchGeocacheData(gcCode: string): Promise<GeocachePayload> {
     }
   }
 
+  const { resolvedOwner: owner, ownerHideHistory } = await ownerResolutionPromise;
+
   // Deduplicate by LogID and normalize
   const seenIds = new Set<string>();
   const normalizedLogs: GeocacheLog[] = [];
@@ -572,6 +688,27 @@ async function fetchGeocacheData(gcCode: string): Promise<GeocachePayload> {
     totalLogsOnSite = normalizedLogs.length;
   }
 
+  let latestStatusLog: 'archived' | 'disabled' | 'active' | null = null;
+  for (const log of normalizedLogs) {
+    if (log.logTypeId === 5 || log.logTypeId === 6) {
+      latestStatusLog = 'archived';
+      break;
+    }
+    if (log.logTypeId === 22) {
+      latestStatusLog = 'disabled';
+      break;
+    }
+    if (log.logTypeId === 23 || log.logTypeId === 1 || log.logTypeId === 12) {
+      latestStatusLog = 'active';
+      break;
+    }
+  }
+
+  const isArchived =
+    hasArchivedBanner ||
+    (hasDisabledIcon && (hasLockedBanner || latestStatusLog === 'archived'));
+  const isDisabled = !isArchived && (hasDisabledBanner || hasDisabledIcon);
+
   const cache: GeocacheMetadata = {
     gcCode,
     name,
@@ -593,6 +730,7 @@ async function fetchGeocacheData(gcCode: string): Promise<GeocachePayload> {
     fetchedLogsCount: normalizedLogs.length,
     isTruncatedByPublicLimit: !isAuthenticated && totalLogsOnSite > normalizedLogs.length,
     logTotals,
+    ownerHideHistory,
   };
 
   return {
@@ -600,6 +738,189 @@ async function fetchGeocacheData(gcCode: string): Promise<GeocachePayload> {
     logs: normalizedLogs,
     scrapedAt: new Date().toISOString(),
   };
+}
+
+interface RawSearchV2Result {
+  code?: string;
+  name?: string;
+  placedDate?: string;
+  cacheStatus?: number;
+  available?: boolean;
+  archived?: boolean;
+  isDisabled?: boolean;
+  isArchived?: boolean;
+}
+
+interface RawSearchV2Response {
+  total?: number;
+  results?: RawSearchV2Result[];
+}
+
+async function fetchOwnerHideHistory(
+  owner: string,
+  currentGcCode: string,
+  cookieHeader: string | null,
+  isAuthenticated: boolean,
+  accountDateFormat: string | null,
+): Promise<OwnerHideHistory> {
+  const cleanOwner = owner.trim();
+  const searchUrl = `${GEOCACHING_BASE_URL}/play/results?hb=${encodeURIComponent(cleanOwner)}`;
+
+  if (!cleanOwner || cleanOwner.toLowerCase() === 'unknown') {
+    return {
+      owner: cleanOwner || 'Unknown',
+      searchUrl,
+      status: 'unavailable',
+      totalHidesOnSite: 0,
+      otherHidesCount: 0,
+      hides: [],
+      error: 'Cache owner username could not be determined.',
+    };
+  }
+
+  if (!cookieHeader || !isAuthenticated) {
+    return {
+      owner: cleanOwner,
+      searchUrl,
+      status: 'requires_auth',
+      totalHidesOnSite: 0,
+      otherHidesCount: 0,
+      hides: [],
+      error:
+        'Geocaching.com requires a valid GEOCACHING_COOKIE login session to scan an owner’s other active hides.',
+    };
+  }
+
+  const headers: Record<string, string> = {
+    'User-Agent': BROWSER_USER_AGENT,
+    Accept: 'application/json, text/plain, */*',
+    'Accept-Language': 'en-US,en;q=0.9',
+    Referer: searchUrl,
+    Cookie: cookieHeader,
+  };
+
+  try {
+    const allItems: RawSearchV2Result[] = [];
+    let totalHidesOnSite = 0;
+
+    for (let page = 0; page < MAX_OWNER_HIDE_PAGES; page += 1) {
+      const skip = page * OWNER_HIDES_PER_PAGE;
+      const apiUrl = new URL(`${GEOCACHING_BASE_URL}/api/proxy/web/search/v2`);
+      apiUrl.searchParams.set('hb', cleanOwner);
+      apiUrl.searchParams.set('skip', String(skip));
+      apiUrl.searchParams.set('take', String(OWNER_HIDES_PER_PAGE));
+
+      const res = await fetch(apiUrl.toString(), {
+        headers,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        return {
+          owner: cleanOwner,
+          searchUrl,
+          status: 'requires_auth',
+          totalHidesOnSite: 0,
+          otherHidesCount: 0,
+          hides: [],
+          error:
+            'Geocaching.com rejected the session while scanning owner hides. Refresh GEOCACHING_COOKIE.',
+        };
+      }
+
+      if (!res.ok) {
+        if (page === 0) {
+          return {
+            owner: cleanOwner,
+            searchUrl,
+            status: 'unavailable',
+            totalHidesOnSite: 0,
+            otherHidesCount: 0,
+            hides: [],
+            error: `Geocaching.com returned HTTP ${res.status} while scanning ${cleanOwner}'s hides.`,
+          };
+        }
+        break;
+      }
+
+      const payload = (await res.json()) as RawSearchV2Response;
+      if (typeof payload.total === 'number' && payload.total > totalHidesOnSite) {
+        totalHidesOnSite = payload.total;
+      }
+
+      const results = Array.isArray(payload.results) ? payload.results : [];
+      if (results.length === 0) {
+        break;
+      }
+
+      allItems.push(...results);
+
+      if (
+        results.length < OWNER_HIDES_PER_PAGE ||
+        (totalHidesOnSite > 0 && allItems.length >= totalHidesOnSite)
+      ) {
+        break;
+      }
+    }
+
+    const normalizedCurrent = currentGcCode.toUpperCase();
+    const seenCodes = new Set<string>();
+    let containsCurrentCache = false;
+    const otherHides: OwnerHideItem[] = [];
+
+    for (const item of allItems) {
+      const code = (item.code || '').trim().toUpperCase();
+      if (!code || seenCodes.has(code)) continue;
+      seenCodes.add(code);
+
+      if (code === normalizedCurrent) {
+        containsCurrentCache = true;
+        continue;
+      }
+
+      const parsedDate = parseGeocachingDate(item.placedDate, accountDateFormat);
+      const isArchived =
+        Boolean(item.archived) || Boolean(item.isArchived) || item.cacheStatus === 2;
+      const isDisabled =
+        !isArchived &&
+        (Boolean(item.isDisabled) || item.available === false || item.cacheStatus === 1);
+
+      otherHides.push({
+        gcCode: code,
+        name: (item.name || code).trim(),
+        placedDate: parsedDate?.iso ?? null,
+        placedTimestamp: parsedDate?.timestamp ?? null,
+        isDisabled,
+        isArchived,
+      });
+    }
+
+    const effectiveTotal = Math.max(totalHidesOnSite, seenCodes.size);
+    const otherHidesCount = Math.max(
+      otherHides.length,
+      containsCurrentCache ? Math.max(0, effectiveTotal - 1) : effectiveTotal,
+    );
+
+    return {
+      owner: cleanOwner,
+      searchUrl,
+      status: 'ok',
+      totalHidesOnSite: effectiveTotal,
+      otherHidesCount,
+      hides: otherHides,
+      error: null,
+    };
+  } catch {
+    return {
+      owner: cleanOwner,
+      searchUrl,
+      status: 'unavailable',
+      totalHidesOnSite: 0,
+      otherHidesCount: 0,
+      hides: [],
+      error: `Timed out or failed while scanning ${cleanOwner}'s hides on Geocaching.com.`,
+    };
+  }
 }
 
 async function createServer() {

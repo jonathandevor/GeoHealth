@@ -9,9 +9,12 @@
 - **Recently Checked History**: Remembers the past `N` checked GC codes locally for one-click re-analysis.
 - **Scrollable Logbook**: Displays every log with its icon (Found, DNF, Maintenance, Attention, Note, Publish, Disabled), log type, date, username, finder find count, live filters, and expandable log text.
 - **Modular Health Tests** (`src/stats/`):
+  - **Test 0 — Listing Status** (`src/stats/stat0ListingStatus.ts`): Prerequisite gate check that verifies whether the geocache is currently archived or temporarily disabled; if so, the Composite Health Score immediately drops to `0 %`.
   - **Test 1 — DNFs Since Last Find** (`src/stats/stat1DnfsSinceLastFind.ts`): Counts consecutive DNFs since the most recent find and weighs experienced-finder DNFs and post-DNF owner maintenance.
   - **Test 2 — DNFs Since Last Maintenance** (`src/stats/stat2DnfsSinceMaintenance.ts`): Counts DNFs and DNF rate since the last Owner Maintenance log (or Publication).
-  - **Test 3 — Probability of Time Since Last Find** (`src/stats/stat3FindIntervalAnomaly.ts`): Fits a homogeneous Poisson waiting-time distribution ($f(t) = \lambda e^{-\lambda t}$) to DNF-free consecutive find intervals, plots the interval histogram overlaid with the fitted curve and an arrow at the time since last find, and scores the cache from the survival probability $P(T \ge t) = e^{-\lambda t}$.
+  - **Test 3 — Cache Age** (`src/stats/statCacheAge.ts`): Measures the number of days since the cache was published (using the Publish Listing log when available, falling back to the Placed/Hidden date).
+  - **Test 4 — Probability of Duration Since Last Find** (`src/stats/stat3FindIntervalAnomaly.ts`): Fits a homogeneous Poisson waiting-time distribution ($f(t) = \lambda e^{-\lambda t}$) to DNF-free consecutive find intervals, plots the interval histogram overlaid with the fitted curve and an arrow at the time since last find, and scores the cache from the survival probability $P(T \ge t) = e^{-\lambda t}$.
+  - **Test 5 — User Hide History** (`src/stats/stat4UserHideHistory.ts`): Resolves the cache owner's true Geocaching.com username by following the **"A cache by"** profile link (rather than relying on the customizable display string), scans their other hides (`/play/results?hb=<owner>`), and scores both the number of other hides and their median longevity (time since Placed).
 
 ### Adding a New Health Test
 
@@ -77,6 +80,8 @@ All tunable limits, thresholds, weights, and UI constants are centralized in `sr
 | `scraper.logsPerPage` | `100` | Number of logs requested per logbook page. |
 | `scraper.publicLogLimit` | `5` | Number of most recent logs Geocaching.com exposes to anonymous (cookie-free) requests. |
 | `scraper.logbookBatchSize` | `4` | Number of logbook pages fetched in parallel per batch when multiple pages exist. |
+| `scraper.ownerHidesPerPage` | `500` | Number of owner hides requested per page from Geocaching.com search v2 API for Test 5. |
+| `scraper.maxOwnerHidePages` | `4` | Maximum number of search pages fetched when scanning an owner's other hides for Test 5. |
 | `scraper.requestTimeoutMs` | `12000` | Timeout in milliseconds for each upstream fetch to Geocaching.com. |
 | `scraper.jsonBodyLimit` | `'1mb'` | Maximum JSON body size accepted by the Express server. |
 | `scraper.browserUserAgent` | Chrome desktop UA | HTTP `User-Agent` header sent on anonymous requests to Geocaching.com. |
@@ -85,17 +90,25 @@ All tunable limits, thresholds, weights, and UI constants are centralized in `sr
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `healthScore.archivedScoreCap` | `15` | Maximum composite health score (`%`) when a cache listing is archived. |
-| `healthScore.disabledScoreCap` | `45` | Maximum composite health score (`%`) when a cache listing is temporarily disabled. |
+| `healthScore.archivedScoreCap` | `0` | Composite health score (`%`) override when a cache listing is archived. |
+| `healthScore.disabledScoreCap` | `0` | Composite health score (`%`) override when a cache listing is temporarily disabled. |
 | `healthScore.healthyThreshold` | `80` | Minimum composite score (`%`) required for a **Healthy** status. |
 | `healthScore.watchThreshold` | `60` | Minimum composite score (`%`) required for a **Watch** status. |
 | `healthScore.atRiskThreshold` | `35` | Minimum composite score (`%`) required for an **At Risk** status (below this is **Critical**). |
+
+### `stats.listingStatus` (Test 0)
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `weight` | `0` | Gate weight (`0` so active caches keep full 100% weight across Tests 1–5, while archived/disabled listings drop the composite score to `0 %`). |
+| `activeScore` | `100` | Test 0 score (`%`) when the listing is active. |
+| `inactiveScore` | `0` | Test 0 score (`%`) when the listing is archived or temporarily disabled. |
 
 ### `stats.dnfsSinceLastFind` (Test 1)
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `weight` | `0.4` | Relative weight of Test 1 in the composite Health Score. |
+| `weight` | `0.3` | Relative weight of Test 1 in the composite Health Score. |
 | `baseScoresByDnfCount` | `[100, 76, 48, 25, 10, 0]` | Base score (`%`) indexed by consecutive DNF count (`0` through `5+`). |
 | `experiencedFinderMinFinds` | `1000` | Minimum finder find count required to count as an experienced finder. |
 | `experiencedDnfPenaltyPerLog` | `4` | Extra penalty (`%`) deducted per DNF logged by an experienced finder. |
@@ -109,7 +122,7 @@ All tunable limits, thresholds, weights, and UI constants are centralized in `sr
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `weight` | `0.25` | Relative weight of Test 2 in the composite Health Score. |
+| `weight` | `0.2` | Relative weight of Test 2 in the composite Health Score. |
 | `singleDnfLowRateThreshold` | `0.15` | DNF ratio threshold below which 1 DNF is treated as low-rate. |
 | `singleDnfLowRateScore` | `88` | Score (`%`) for 1 DNF when DNF ratio is below `singleDnfLowRateThreshold`. |
 | `singleDnfHighRateScore` | `76` | Score (`%`) for 1 DNF when DNF ratio is at or above `singleDnfLowRateThreshold`. |
@@ -129,18 +142,43 @@ All tunable limits, thresholds, weights, and UI constants are centralized in `sr
 | `cautionScoreThreshold` | `80` | Score (`%`) below which Test 2 severity transitions from **Nominal** to **Watch**. |
 | `riskScoreThreshold` | `45` | Score (`%`) below which Test 2 severity transitions from **Watch** to **Elevated Risk**. |
 
-### `stats.findIntervalAnomaly` (Test 3)
+### `stats.cacheAge` (Test 3)
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `weight` | `0.35` | Relative weight of Test 3 in the composite Health Score. |
+| `weight` | `0.1` | Relative weight of Test 3 in the composite Health Score. |
+| `baseScore` | `50` | Baseline score (`%`) floor for a newly published cache (`0` days old) before saturating toward `100 %`. |
+| `scaleDays` | `365` | Characteristic cache age in days (1 year) controlling how quickly the age score saturates toward `100 %`. |
+| `healthyScoreThreshold` | `75` | Score (`%`) at or above which Test 3 severity is **Nominal**. |
+| `cautionScoreThreshold` | `55` | Score (`%`) at or above which Test 3 severity is **Watch** (below is **Elevated Risk**). |
+
+### `stats.findIntervalAnomaly` (Test 4)
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `weight` | `0.25` | Relative weight of Test 4 in the composite Health Score. |
 | `msPerDay` | `86_400_000` | Milliseconds per calendar day used for interval day calculations. |
 | `minIntervalsForFit` | `2` | Minimum clean (DNF-free) find-to-find intervals required to fit the Poisson rate ($\lambda$). |
 | `minIntervalsForHighConfidence` | `5` | Minimum clean intervals required before hiding the small-sample advisory message. |
 | `minMeanDaysFloor` | `0.05` | Lower bound (days) on mean interval to prevent division by zero when finds occur on the same day. |
 | `scoreExponent` | `0.5` | Calibration exponent $\alpha$ in $\text{score} = 100 \cdot P(T \ge t)^{\alpha}$ (`1.0` for linear, `0.5` for square-root calibration). |
-| `healthyScoreThreshold` | `70` | Score (`%`) at or above which Test 3 severity is **Nominal**. |
-| `cautionScoreThreshold` | `40` | Score (`%`) at or above which Test 3 severity is **Watch** (below is **Elevated Risk**). |
+| `healthyScoreThreshold` | `70` | Score (`%`) at or above which Test 4 severity is **Nominal**. |
+| `cautionScoreThreshold` | `40` | Score (`%`) at or above which Test 4 severity is **Watch** (below is **Elevated Risk**). |
+
+### `stats.userHideHistory` (Test 5)
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `weight` | `0.15` | Relative weight of Test 5 in the composite Health Score. |
+| `zeroOtherHidesScore` | `45` | Score (`%`) assigned when the cache owner has zero other hides listed. |
+| `countBaseScore` | `35` | Baseline floor (`%`) for the hide-count sub-score before saturating toward `100 %`. |
+| `countScaleHides` | `10` | Characteristic number of other hides controlling the hide-count saturation curve. |
+| `longevityBaseScore` | `30` | Baseline floor (`%`) for the median-longevity sub-score before saturating toward `100 %`. |
+| `longevityScaleDays` | `548` | Characteristic median longevity in days (~1.5 years) controlling the longevity saturation curve. |
+| `countWeight` | `0.45` | Relative weight of the hide-count sub-score inside Test 5. |
+| `longevityWeight` | `0.55` | Relative weight of the median-longevity sub-score inside Test 5. |
+| `healthyScoreThreshold` | `75` | Score (`%`) at or above which Test 5 severity is **Nominal**. |
+| `cautionScoreThreshold` | `50` | Score (`%`) at or above which Test 5 severity is **Watch** (below is **Elevated Risk**). |
 
 ### `ui` & `ui.chart`
 
@@ -148,8 +186,8 @@ All tunable limits, thresholds, weights, and UI constants are centralized in `sr
 | --- | --- | --- |
 | `ui.logPreviewCharLimit` | `140` | Maximum characters shown in a logbook entry before collapsing behind **Read full log**. |
 | `ui.loadingSkeletonRows` | `6` | Number of placeholder skeleton rows shown in the Logbook while loading. |
-| `ui.chart.svgWidth` | `760` | Internal SVG `viewBox` width for the Test 3 interval histogram chart. |
-| `ui.chart.svgHeight` | `300` | Internal SVG `viewBox` height for the Test 3 interval histogram chart. |
+| `ui.chart.svgWidth` | `760` | Internal SVG `viewBox` width for the Test 4 interval histogram chart. |
+| `ui.chart.svgHeight` | `300` | Internal SVG `viewBox` height for the Test 4 interval histogram chart. |
 | `ui.chart.padLeft` | `52` | Left margin inside the SVG plot (space for Y-axis interval count labels). |
 | `ui.chart.padRight` | `28` | Right margin inside the SVG plot. |
 | `ui.chart.padTop` | `38` | Top margin inside the SVG plot (space for the time-since-last-find arrow and label). |

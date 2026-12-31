@@ -27,6 +27,25 @@ export interface LogTotalSummary {
   count: number;
 }
 
+export interface OwnerHideItem {
+  gcCode: string;
+  name: string;
+  placedDate: string | null; // ISO YYYY-MM-DD
+  placedTimestamp: number | null; // UTC midnight ms
+  isDisabled: boolean;
+  isArchived: boolean;
+}
+
+export interface OwnerHideHistory {
+  owner: string;
+  searchUrl: string;
+  status: 'ok' | 'requires_auth' | 'unavailable';
+  totalHidesOnSite: number;
+  otherHidesCount: number;
+  hides: OwnerHideItem[];
+  error?: string | null;
+}
+
 export interface GeocacheMetadata {
   gcCode: string;
   name: string;
@@ -48,6 +67,7 @@ export interface GeocacheMetadata {
   fetchedLogsCount: number;
   isTruncatedByPublicLimit: boolean;
   logTotals: LogTotalSummary[];
+  ownerHideHistory?: OwnerHideHistory | null;
 }
 
 export interface AuthStatusPayload {
@@ -117,6 +137,8 @@ export interface StatResult<TDetails = unknown> {
   weight: number;
   severity: StatSeverity;
   summary: string;
+  linkUrl?: string;
+  linkLabel?: string;
   metrics: StatMetricDetail[];
   details: TDetails;
 }

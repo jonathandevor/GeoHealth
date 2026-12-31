@@ -21,6 +21,33 @@
 
 ---
 
+## How to Get Your Geocaching.com Cookie (`GEOCACHING_COOKIE`)
+
+When accessing Geocaching.com anonymously (without a cookie), the site only returns the **5 most recent logs**. Setting the `GEOCACHING_COOKIE` server secret allows GeoHealthScore to download the complete log history for any cache.
+
+### Steps to Copy Your `gspkauth` Cookie
+
+1. Sign in to [geocaching.com](https://www.geocaching.com) in your web browser.
+2. Open your browser's **Developer Tools** (`F12`, or `Cmd + Option + I` on Mac / `Ctrl + Shift + I` on Windows/Linux):
+   - **Chrome / Edge / Brave**: Open the **Application** tab → expand **Cookies** in the left sidebar → click **`https://www.geocaching.com`**.
+   - **Firefox**: Open the **Storage** tab → expand **Cookies** → click **`https://www.geocaching.com`**.
+   - **Safari**: Enable Developer menu (*Settings → Advanced → Show features for web developers*), open **Web Inspector** → **Storage** tab → **Cookies** → **`https://www.geocaching.com`**.
+3. Find the cookie named **`gspkauth`** (it is a long string, typically over 100 characters).
+4. Double-click its **Value** column and copy the entire string.
+
+### Setting the Secret
+
+1. Add a server-side secret / environment variable named **`GEOCACHING_COOKIE`**.
+2. Paste either the raw copied value or `gspkauth=<your_value>` (the server accepts both formats and strips accidental quotes/newlines).
+3. Reload the app—the Logbook header checks the cookie automatically and shows **`Status: Logged in`** in green when valid.
+
+### Notes & Security
+
+- **Treat `gspkauth` like a password**: Never commit it into source files or share it publicly; store it only in environment secrets.
+- **Session expiration**: Signing out of Geocaching.com in your browser or letting the session expire invalidates the cookie. If the Logbook shows an invalid/expired cookie warning, sign back in to geocaching.com, copy a fresh `gspkauth` value, and update `GEOCACHING_COOKIE`.
+
+---
+
 ## Configuration Reference (`src/envSettings.ts`)
 
 All tunable limits, thresholds, weights, and UI constants are centralized in `src/envSettings.ts`.

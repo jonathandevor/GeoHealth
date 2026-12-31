@@ -4,6 +4,9 @@
  * behavior can be adjusted from a single file.
  */
 export const envSettings = {
+  // Application version string displayed in the page footer.
+  version: '0.1',
+
   /** Geocache lookup defaults and input validation rules. */
   lookup: {
     // Optional default GC code loaded automatically on startup (leave empty '' to start with a blank input).

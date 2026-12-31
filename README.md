@@ -55,6 +55,12 @@ When accessing Geocaching.com anonymously (without a cookie), the site only retu
 
 All tunable limits, thresholds, weights, and UI constants are centralized in `src/envSettings.ts`.
 
+### General
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `version` | `'0.1'` | Application version string displayed in the page footer. |
+
 ### `lookup`
 
 | Setting | Default | Description |

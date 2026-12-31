@@ -154,7 +154,7 @@ export function LogbookPanel({
   return (
     <aside
       aria-label="Geocache Logbook"
-      className="bg-white border border-[#E1E4DF] rounded-lg flex flex-col lg:sticky lg:top-6 lg:h-[calc(100vh-3rem)] overflow-hidden"
+      className="bg-white border border-[#E1E4DF] rounded-lg flex flex-col lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] overflow-hidden"
     >
       {/* Header */}
       <div className="px-5 py-4 border-b border-[#E1E4DF] shrink-0">
@@ -362,7 +362,7 @@ export function LogbookPanel({
       </div>
 
       {/* Scroll-down log list */}
-      <div className="flex-1 overflow-y-auto logbook-scroll divide-y divide-[#ECEEE9] min-h-[320px]">
+      <div className="flex-1 min-h-0 overflow-y-auto logbook-scroll divide-y divide-[#ECEEE9]">
         {isLoading ? (
           <div className="p-5 space-y-4">
             {Array.from({ length: envSettings.ui.loadingSkeletonRows }).map((_, idx) => (
@@ -377,11 +377,11 @@ export function LogbookPanel({
             ))}
           </div>
         ) : !cache ? (
-          <div className="p-8 text-center text-sm text-[#6B7770]">
+          <div className="px-6 py-6 text-center text-sm text-[#6B7770]">
             Enter a GC code to download and inspect its logbook here.
           </div>
         ) : filteredLogs.length === 0 ? (
-          <div className="p-8 text-center text-sm text-[#6B7770]">
+          <div className="px-6 py-6 text-center text-sm text-[#6B7770]">
             {logs.length === 0
               ? 'No logs were returned for this geocache.'
               : 'No logs match the current filter.'}

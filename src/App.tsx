@@ -431,7 +431,7 @@ export default function App() {
 
       <footer className="mt-12 border-t border-[#E1E4DF] bg-white">
         <div className="max-w-[1440px] mx-auto px-5 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6B7770]">
-          <span>GeoHealthScore · Geocache Health Score</span>
+          <span>Version {envSettings.version}</span>
           <span>Live data fetched from geocaching.com</span>
         </div>
       </footer>
